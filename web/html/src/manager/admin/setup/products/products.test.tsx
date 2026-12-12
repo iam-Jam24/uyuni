@@ -4,11 +4,14 @@
  * SPDX-License-Identifier: GPL-2.0-only
  */
 
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
+import { Utils } from "utils/functions";
+import Network from "utils/network";
 import { render } from "utils/test-utils";
 
-import { CheckListItem } from "./products";
+import { CheckListItem, ProductsPageWrapper } from "./products";
 import { isProductRequestCancellation, searchCriteriaInExtension } from "./products.utils";
 
 const extension = {
@@ -45,6 +48,65 @@ const extension = {
     },
   ],
 };
+
+describe("Products setup", () => {
+  const originalHandleSst = globalThis.handleSst;
+  beforeAll(() => Object.assign(globalThis, { handleSst: jest.fn() }));
+  afterAll(() => Object.assign(globalThis, { handleSst: originalHandleSst }));
+
+  function renderWizard(canRefreshProductCatalog: boolean, refreshNeeded: boolean) {
+    window.issMaster_flag_from_backend = true;
+    window.canRefreshProductCatalog_flag_from_backend = canRefreshProductCatalog;
+    window.refreshNeeded_flag_from_backend = refreshNeeded;
+    const metadata = { issMaster: true, canRefreshProductCatalog, refreshNeeded, refreshRunning: false };
+    jest
+      .spyOn(Network, "get")
+      .mockImplementation((url) =>
+        Utils.cancelable(Promise.resolve(url.endsWith("/metadata") ? metadata : { baseProducts: [] }))
+      );
+    const post = jest.spyOn(Network, "post").mockImplementation(() => Utils.cancelable(Promise.resolve(true)));
+    render(<ProductsPageWrapper />);
+    return post;
+  }
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    delete window.issMaster_flag_from_backend;
+    delete window.canRefreshProductCatalog_flag_from_backend;
+    delete window.refreshNeeded_flag_from_backend;
+  });
+
+  test("shows community channel instructions without starting the catalog refresh", async () => {
+    const post = renderWizard(false, true);
+
+    const command = await screen.findByText("mgrctl exec -- spacewalk-common-channels -l");
+    expect(command.closest("details")?.open).toBe(true);
+    expect(screen.getByRole("link", { name: "openSUSE Leap channel setup" }).getAttribute("href")).toContain(
+      "clients-opensuseleap.html"
+    );
+    expect(screen.getByRole("link", { name: "openSUSE Tumbleweed channel setup" }).getAttribute("href")).toContain(
+      "clients-tumbleweed.html"
+    );
+    expect(screen.getByRole("status").textContent).toContain("Add organization credentials to refresh");
+    expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  test("refreshes the catalog when a source is configured", async () => {
+    const post = renderWizard(true, false);
+
+    userEvent.click(await screen.findByRole("button", { name: "Refresh" }));
+
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/rhn/manager/admin/setup/sync/subscriptions"));
+    expect(post.mock.calls.map(([url]) => url)).toEqual([
+      "/rhn/manager/admin/setup/sync/channelfamilies",
+      "/rhn/manager/admin/setup/sync/products",
+      "/rhn/manager/admin/setup/sync/repositories",
+      "/rhn/manager/admin/setup/sync/subscriptions",
+    ]);
+    expect(await screen.findByText("Completed")).toBeTruthy();
+  });
+});
 
 describe("Testing searchCriteriaInExtension", () => {
   test("check criteria in base extension label and channels", () => {

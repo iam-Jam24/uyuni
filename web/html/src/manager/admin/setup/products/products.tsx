@@ -9,6 +9,7 @@ import { type ReactNode, Component, Fragment, useEffect, useState } from "react"
 import _partition from "lodash/partition";
 
 import SpaRenderer from "core/spa/spa-renderer";
+import { docsLocale, isUyuni } from "core/user-preferences";
 
 import { AsyncButton, Button } from "components/buttons";
 import { CustomDiv } from "components/custom-objects";
@@ -41,6 +42,7 @@ declare global {
     refreshRunning_flag_from_backend?: any;
     scc_refresh_file_locked_status?: any;
     noToolsChannelSubscription_flag_from_backend?: any;
+    canRefreshProductCatalog_flag_from_backend?: boolean;
   }
 }
 
@@ -88,6 +90,7 @@ class ProductsPageWrapperState {
   refreshNeeded = window.refreshNeeded_flag_from_backend;
   refreshRunning = window.refreshRunning_flag_from_backend || window.scc_refresh_file_locked_status;
   noToolsChannelSubscription = window.noToolsChannelSubscription_flag_from_backend;
+  canRefreshProductCatalog = window.canRefreshProductCatalog_flag_from_backend ?? true;
   serverData: any[] = [];
   errors: MessageType[] = [];
   loading = true;
@@ -102,14 +105,14 @@ class ProductsPageWrapperState {
  * Generate the page wrapper, tabs, scc-popup,
  * and everything around the product list except the list
  */
-class ProductsPageWrapper extends Component<ProductsPageWrapperProps, ProductsPageWrapperState> {
+export class ProductsPageWrapper extends Component<ProductsPageWrapperProps, ProductsPageWrapperState> {
   state = new ProductsPageWrapperState();
   private metadataRequest?: Cancelable;
   private productsRequest?: Cancelable;
   private isUnmounted = false;
 
   UNSAFE_componentWillMount() {
-    if (!this.state.refreshRunning) {
+    if (!this.state.refreshRunning || !this.state.canRefreshProductCatalog) {
       this.refreshServerData();
     }
   }
@@ -119,15 +122,6 @@ class ProductsPageWrapper extends Component<ProductsPageWrapperProps, ProductsPa
     this.metadataRequest?.cancel();
     this.productsRequest?.cancel();
   }
-
-  forceStartSccSync = () => {
-    // trigger the refresh at the first page load if
-    return (
-      window.refreshNeeded_flag_from_backend &&
-      window.issMaster_flag_from_backend &&
-      !window.refreshRunning_flag_from_backend
-    );
-  };
 
   refreshServerData = () => {
     if (this.isUnmounted) {
@@ -146,15 +140,17 @@ class ProductsPageWrapper extends Component<ProductsPageWrapperProps, ProductsPa
         if (this.isUnmounted || this.metadataRequest !== metadataRequest) {
           return;
         }
-        this.setState({
+        this.setState((prevState) => ({
           issMaster: metadata.issMaster,
           refreshNeeded: metadata.refreshNeeded,
           refreshRunning: metadata.refreshRunning || metadata.refreshFileLocked,
           noToolsChannelSubscription: metadata.noToolsChannelSubscription,
-        });
+          canRefreshProductCatalog: metadata.canRefreshProductCatalog ?? prevState.canRefreshProductCatalog,
+        }));
 
         if (
           this.state.noToolsChannelSubscription &&
+          this.state.canRefreshProductCatalog &&
           this.state.issMaster &&
           !this.state.refreshNeeded &&
           !this.state.refreshRunning
@@ -182,7 +178,7 @@ class ProductsPageWrapper extends Component<ProductsPageWrapperProps, ProductsPa
           return;
         }
         this.setState({
-          serverData: data[_DATA_ROOT_ID],
+          serverData: data[_DATA_ROOT_ID] ?? [],
           loading: false,
           selectedItems: [],
           scheduleResyncItems: [],
@@ -349,8 +345,9 @@ class ProductsPageWrapper extends Component<ProductsPageWrapperProps, ProductsPa
   };
 
   render() {
+    const { canRefreshProductCatalog, refreshNeeded, refreshRunning } = this.state;
     let pageContent;
-    if (this.state.refreshRunning) {
+    if (canRefreshProductCatalog && refreshRunning) {
       pageContent = (
         <div className="alert alert-warning" role="alert">
           {t("A refresh of the product data is currently running in the background. Please try again later.")}
@@ -387,9 +384,18 @@ class ProductsPageWrapper extends Component<ProductsPageWrapperProps, ProductsPa
 
       pageContent = (
         <div className="row" id="suse-products">
-          <div className="col-sm-9">
+          <div className={canRefreshProductCatalog ? "col-sm-9" : "col-sm-12"}>
             <Messages items={this.state.errors} />
-            <div>
+            {isUyuni && <CommunityChannels open={!canRefreshProductCatalog} />}
+            {!canRefreshProductCatalog && (
+              <div className="alert alert-info" role="status">
+                {t("Add organization credentials to refresh the SUSE product catalog.")}{" "}
+                <a className="js-spa" href="/rhn/admin/setup/MirrorCredentials.do">
+                  {t("Organization Credentials")}
+                </a>
+              </div>
+            )}
+            <div hidden={!canRefreshProductCatalog && !this.state.serverData?.length}>
               <SectionToolbar>
                 <div className="action-button-wrapper">
                   <div className="btn-group">
@@ -420,39 +426,41 @@ class ProductsPageWrapper extends Component<ProductsPageWrapperProps, ProductsPa
               />
             </div>
           </div>
-          <div className="col-sm-3 hidden-xs" id="wizard-faq">
-            <SCCDialog
-              forceStart={this.forceStartSccSync()}
-              updateSccSyncRunning={(sccSyncStatus) => this.updateSccSyncRunning(sccSyncStatus)}
-            />
-            <hr />
-            {this.state.selectedItems.length > 0 ? (
-              <>
-                <div className="text-left">
-                  <h4>Selected products</h4>
-                  <ul>
-                    {this.state.selectedItems.map((i) => (
-                      <li key={i.identifier}>
-                        {i.label} [{i.arch}]
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-                <hr />
-              </>
-            ) : null}
-            <h4>{t("Why aren't all products displayed in the list?")}</h4>
-            <p>
-              {t(
-                "The products displayed on this list are directly linked to your Organization credentials (Mirror credentials) as well as your SUSE subscriptions."
-              )}
-            </p>
-            <p>
-              {t(
-                "If you believe there are products missing, make sure you have added the correct Organization credentials in the previous wizard step."
-              )}
-            </p>
-          </div>
+          {canRefreshProductCatalog && (
+            <div className="col-sm-3 hidden-xs" id="wizard-faq">
+              <SCCDialog
+                forceStart={refreshNeeded && !refreshRunning}
+                updateSccSyncRunning={(sccSyncStatus) => this.updateSccSyncRunning(sccSyncStatus)}
+              />
+              <hr />
+              {this.state.selectedItems.length > 0 ? (
+                <>
+                  <div className="text-left">
+                    <h4>Selected products</h4>
+                    <ul>
+                      {this.state.selectedItems.map((i) => (
+                        <li key={i.identifier}>
+                          {i.label} [{i.arch}]
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                  <hr />
+                </>
+              ) : null}
+              <h4>{t("Why aren't all products displayed in the list?")}</h4>
+              <p>
+                {t(
+                  "The products displayed on this list are directly linked to your Organization credentials (Mirror credentials) as well as your SUSE subscriptions."
+                )}
+              </p>
+              <p>
+                {t(
+                  "If you believe there are products missing, make sure you have added the correct Organization credentials in the previous wizard step."
+                )}
+              </p>
+            </div>
+          )}
         </div>
       );
     } else {
@@ -472,6 +480,31 @@ class ProductsPageWrapper extends Component<ProductsPageWrapperProps, ProductsPa
       </div>
     );
   }
+}
+
+function CommunityChannels({ open }: { open: boolean }) {
+  return (
+    <details className="panel panel-default" open={open}>
+      <summary className="panel-heading">{t("Set up community channels")}</summary>
+      <div className="panel-body">
+        <p>{t("To set up openSUSE or other community distributions, list the channels on the Uyuni server host.")}</p>
+        <pre>mgrctl exec -- spacewalk-common-channels -l</pre>
+        <p>{t("Follow the instructions for your distribution to add and synchronize its channels.")}</p>
+        <ul>
+          <li>
+            <a href={`/docs/${docsLocale}/client-configuration/clients-opensuseleap.html`}>
+              {t("openSUSE Leap channel setup")}
+            </a>
+          </li>
+          <li>
+            <a href={`/docs/${docsLocale}/client-configuration/clients-tumbleweed.html`}>
+              {t("openSUSE Tumbleweed channel setup")}
+            </a>
+          </li>
+        </ul>
+      </div>
+    </details>
+  );
 }
 
 type ProductsProps = {

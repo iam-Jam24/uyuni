@@ -344,14 +344,7 @@ public class ContentSyncManager {
         return channelFamilies;
     }
 
-    /**
-     * There can be no network credentials, but still can read the local files
-     * As well as we do need to read the file only once.
-     * If /etc/rhn/rhn.conf contains local path URL, then the SCCClient will read
-     * from the local file instead of the network.
-     * @return List of {@link ContentSyncSource}
-     */
-    private List<ContentSyncSource> filterCredentials() throws ContentSyncException {
+    private List<ContentSyncSource> getContentSyncSources() {
         Optional<List<ContentSyncSource>> local = ConfigDefaults.get().getOfflineMirrorDir()
                         .map(p -> List.of(new LocalDirContentSyncSource(Paths.get(p))));
 
@@ -367,7 +360,23 @@ public class ContentSyncManager {
                 .flatMap(c -> c.castAs(CloudRMTCredentials.class))
                 .map(c -> List.of(new RMTContentSyncSource(c)))
             )
-            .orElseThrow(() -> new ContentSyncException("No SCC organization credentials found."));
+            .orElseGet(List::of);
+    }
+
+    /**
+     * Checks whether the server has a source for the product catalog.
+     * @return whether an offline mirror, SCC credentials, or a cloud RMT source is configured
+     */
+    public boolean hasProductSyncSource() {
+        return !getContentSyncSources().isEmpty();
+    }
+
+    private List<ContentSyncSource> filterCredentials() throws ContentSyncException {
+        List<ContentSyncSource> sources = getContentSyncSources();
+        if (sources.isEmpty()) {
+            throw new ContentSyncException("No SCC organization credentials found.");
+        }
+        return sources;
     }
 
     /**
@@ -2909,6 +2918,11 @@ public class ContentSyncManager {
                     updateChannelFamiliesCore(readChannelFamilies());
                     HibernateFactory.commitTransaction();
                     HibernateFactory.closeSession();
+
+                    if (!hasProductSyncSource()) {
+                        LOG.debug("Skipping product catalog refresh because no sync source is configured.");
+                        return;
+                    }
 
                     updateSUSEProductsCore(getProducts());
                     HibernateFactory.commitTransaction();

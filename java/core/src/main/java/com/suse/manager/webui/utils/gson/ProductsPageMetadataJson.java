@@ -26,6 +26,7 @@ public class ProductsPageMetadataJson {
     private final boolean refreshRunning;
     private final boolean refreshFileLocked;
     private final boolean noToolsChannelSubscription;
+    private final boolean canRefreshProductCatalog;
 
     /**
      * Information needed for the products page
@@ -34,14 +35,17 @@ public class ProductsPageMetadataJson {
      * @param refreshRunningIn
      * @param refreshFileLockedIn
      * @param noToolsChannelSubscriptionIn
+     * @param canRefreshProductCatalogIn whether a product catalog source is configured
      */
     public ProductsPageMetadataJson(boolean issMasterIn, boolean refreshNeededIn, boolean refreshRunningIn,
-                                    boolean refreshFileLockedIn, boolean noToolsChannelSubscriptionIn) {
+                                    boolean refreshFileLockedIn, boolean noToolsChannelSubscriptionIn,
+                                    boolean canRefreshProductCatalogIn) {
         this.issMaster = issMasterIn;
         this.refreshNeeded = refreshNeededIn;
         this.refreshRunning = refreshRunningIn;
         this.refreshFileLocked = refreshFileLockedIn;
         this.noToolsChannelSubscription = noToolsChannelSubscriptionIn;
+        this.canRefreshProductCatalog = canRefreshProductCatalogIn;
     }
 
 
@@ -54,7 +58,8 @@ public class ProductsPageMetadataJson {
             "refreshNeeded", refreshNeeded,
             "refreshRunning", refreshRunning,
             "refreshFileLocked", refreshFileLocked,
-            "noToolsChannelSubscription", noToolsChannelSubscription
+            "noToolsChannelSubscription", noToolsChannelSubscription,
+            "canRefreshProductCatalog", canRefreshProductCatalog
         );
     }
 }

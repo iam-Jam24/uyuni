@@ -1825,6 +1825,7 @@ public class ContentSyncManagerTest extends JMockBaseTestCaseWithUser {
             }
         };
 
+        assertTrue(csm.hasProductSyncSource());
         assertFalse(csm.isRefreshNeeded(null));
         assertTrue(csm.isRefreshNeeded("https://mirror.example.com/"));
 
@@ -1861,6 +1862,7 @@ public class ContentSyncManagerTest extends JMockBaseTestCaseWithUser {
 
         assertFalse(csm.isRefreshNeeded(null));
 
+        assertTrue(csm.hasProductSyncSource());
         // different mirror has no effect as you cannot overwrite fromdir option
         assertFalse(csm.isRefreshNeeded("https://mirror.example.com/"));
 
@@ -1875,6 +1877,7 @@ public class ContentSyncManagerTest extends JMockBaseTestCaseWithUser {
     @Test
     public void testIsRefreshNeededNothingConfigured() throws Exception {
         ContentSyncManager csm = new SUSEProductTestUtils.TestContentSyncManager();
+        assertFalse(csm.hasProductSyncSource());
         assertFalse(csm.isRefreshNeeded(null));
     }
 
@@ -1894,10 +1897,11 @@ public class ContentSyncManagerTest extends JMockBaseTestCaseWithUser {
         sshData.setHost("localhost");
         sshData.setUsername("admin");
         sshData.setPassword("secret");
+        PaygSshDataFactory.savePaygSshData(sshData);
         rmtCreds.setPaygSshData(sshData);
         CredentialsFactory.storeCredentials(rmtCreds);
-        PaygSshDataFactory.savePaygSshData(sshData);
 
+        assertTrue(csm.hasProductSyncSource());
         assertTrue(csm.isRefreshNeeded(null));
     }
 

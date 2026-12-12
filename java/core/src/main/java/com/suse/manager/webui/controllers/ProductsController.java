@@ -71,6 +71,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -142,14 +143,16 @@ public class ProductsController {
         TaskoRun latestRun = TaskoFactory.getLatestRun("mgr-sync-refresh-bunch");
         ContentSyncManager csm = new ContentSyncManager();
         HubFactory hubFactory = new HubFactory();
+        boolean canRefreshProductCatalog = csm.hasProductSyncSource();
 
         return new ProductsPageMetadataJson(
                 IssFactory.getCurrentMaster() == null && !hubFactory.isISSPeripheral(),
-                csm.isRefreshNeeded(null),
-                latestRun != null && latestRun.getEndTime() == null,
-                FileLocks.SCC_REFRESH_LOCK.isLocked(),
+                canRefreshProductCatalog && csm.isRefreshNeeded(null),
+                canRefreshProductCatalog && latestRun != null && latestRun.getEndTime() == null,
+                canRefreshProductCatalog && FileLocks.SCC_REFRESH_LOCK.isLocked(),
                 !(ConfigDefaults.get().isUyuni() ||
-                csm.hasToolsChannelSubscription() || csm.canSyncToolsChannelViaCloudRMT())
+                csm.hasToolsChannelSubscription() || csm.canSyncToolsChannelViaCloudRMT()),
+                canRefreshProductCatalog
         );
     }
 
@@ -171,15 +174,7 @@ public class ProductsController {
      * @return a boolean flag of the success/failed result
      */
     public static boolean doSynchronizeProducts() {
-        try {
-            ContentSyncManager csm = new ContentSyncManager();
-            csm.updateSUSEProducts(csm.getProducts());
-            return true;
-        }
-        catch (Exception e) {
-            log.fatal(e.getMessage(), e);
-            return false;
-        }
+        return synchronizeFromProductSource(csm -> csm.updateSUSEProducts(csm.getProducts()));
     }
 
     /**
@@ -229,15 +224,7 @@ public class ProductsController {
      * @return a boolean flag of the success/failed result
      */
     public static boolean doSynchronizeRepositories() {
-        try {
-            ContentSyncManager csm = new ContentSyncManager();
-            csm.updateRepositories(null);
-            return true;
-        }
-        catch (Exception e) {
-            log.fatal(e.getMessage(), e);
-            return false;
-        }
+        return synchronizeFromProductSource(csm -> csm.updateRepositories(null));
     }
 
     /**
@@ -258,9 +245,16 @@ public class ProductsController {
      * @return a boolean flag of the success/failed result
      */
     public static boolean doSynchronizeSubscriptions() {
+        return synchronizeFromProductSource(ContentSyncManager::updateSubscriptions);
+    }
+
+    private static boolean synchronizeFromProductSource(Consumer<ContentSyncManager> synchronize) {
         try {
             ContentSyncManager csm = new ContentSyncManager();
-            csm.updateSubscriptions();
+            if (!csm.hasProductSyncSource()) {
+                return false;
+            }
+            synchronize.accept(csm);
             return true;
         }
         catch (Exception e) {
